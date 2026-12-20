@@ -1,0 +1,48 @@
+#mailsecurity-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(128,128,128,.25);
+}
+
+.mailsecurity-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 7px;
+    border-radius: 5px;
+    cursor: help;
+}
+
+.mailsecurity-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    font-size: 13px;
+    line-height: 1;
+    font-weight: 900;
+}
+
+.mailsecurity-indicator.verified {
+    color: #16803c;
+}
+
+.mailsecurity-indicator.transition {
+    color: #c58b00;
+}
+
+.mailsecurity-indicator.failed {
+    color: #d32f2f;
+}
+
+.mailsecurity-indicator.unknown {
+    color: #808080;
+}
