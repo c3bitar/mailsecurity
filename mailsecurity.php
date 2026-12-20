@@ -24,6 +24,11 @@ class mailsecurity extends rcube_plugin
         require_once __DIR__ .
             '/crypto/indicator_policy.php';
 
+        MailSecurityDNSSEC::configure(
+            $rcmail->config->get('mailsecurity_dns_resolver'),
+            $rcmail->config->get('mailsecurity_dns_port')
+        );
+
         $result = MailSecurityIndicatorPolicy::unknown();
 
         try {

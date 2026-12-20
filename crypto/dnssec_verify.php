@@ -5,6 +5,62 @@ declare(strict_types=1);
 final class MailSecurityDNSSEC
 {
     private static array $cache = [];
+    private static ?string $endpoint = null;
+
+    // The administrator explicitly identifies a trusted validating resolver.
+    // Never infer trust from an arbitrary DNS server or from email headers.
+    public static function configure($resolver = null, $port = null): void
+    {
+        $resolver = $resolver ?? getenv('MAILSECURITY_DNS_RESOLVER');
+        $port = $port ?? getenv('MAILSECURITY_DNS_PORT');
+        self::$endpoint = self::endpoint($resolver, $port);
+        self::$cache = [];
+    }
+
+    public static function endpoint($resolver, $port = null): ?string
+    {
+        if (!is_string($resolver) || trim($resolver) === '') {
+            return null;
+        }
+
+        $host = trim($resolver);
+        if ($host === 'system') {
+            // Explicit opt-in: only use this when the system resolver
+            // is known to perform DNSSEC validation and preserve AD.
+            $config = @file_get_contents('/etc/resolv.conf', false, null, 0, 16384);
+            if (!is_string($config) || !preg_match(
+                '/^\s*nameserver[ \t]+([^\s#;]+)/m',
+                $config,
+                $match
+            ) || !filter_var($match[1], FILTER_VALIDATE_IP)) {
+                return null;
+            }
+            $host = $match[1];
+        }
+
+        if ($port === null || $port === false || $port === '') {
+            $port = 53;
+        }
+
+        if ((!is_string($port) && !is_int($port))
+            || filter_var($port, FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 1, 'max_range' => 65535]
+            ]) === false) {
+            return null;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            $host = '[' . $host . ']';
+        } elseif (!filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            if (strlen($host) > 253 || !filter_var(
+                $host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME
+            )) {
+                return null;
+            }
+        }
+
+        return 'udp://' . $host . ':' . (int) $port;
+    }
 
     private static function result(
         string $state,
@@ -43,6 +99,13 @@ final class MailSecurityDNSSEC
             return $unknown;
         }
 
+        if (self::$endpoint === null) {
+            return self::result(
+                'transition',
+                'DNSSEC: resolvedor validante confiavel nao configurado'
+            );
+        }
+
         try {
             $id = random_int(0, 65535);
 
@@ -72,7 +135,7 @@ final class MailSecurityDNSSEC
             );
 
             $socket = @stream_socket_client(
-                'udp://10.239.251.3:53',
+                self::$endpoint,
                 $errno,
                 $error,
                 1
@@ -317,7 +380,7 @@ final class MailSecurityDNSSEC
             ) {
                 return self::result(
                     'verified',
-                    'DNSSEC: assinatura validada pelo Unbound'
+                    'DNSSEC: assinatura validada pelo resolvedor configurado'
                 );
             }
 

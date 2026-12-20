@@ -52,11 +52,39 @@ O código deve ser legível pelo usuário do PHP, mas não gravável pelo proces
 
 ## Configuração DNSSEC
 
-A versão atual usa um endereço de resolvedor fixo em crypto/dnssec_verify.php. Substitua o endereço de stream_socket_client pelo IP do seu próprio resolvedor validante, acessível a partir do PHP ou container. Não confie no bit AD de um resolvedor não confiável. A alteração local modifica o hash do arquivo; verifique o manifesto original antes de personalizar e mantenha registro das mudanças.
+Não há IP fixo no código. Configure explicitamente um resolvedor DNSSEC validante confiável, acessível a partir do servidor PHP ou container. A configuração ativa do Roundcube tem prioridade sobre as variáveis de ambiente:
+
+```php
+$config['mailsecurity_dns_resolver'] = 'unbound'; // nome do serviço Docker, hostname ou IP
+$config['mailsecurity_dns_port'] = 53;
+```
+
+Se preferir variáveis de ambiente, não defina essas chaves (ou deixe-as como null):
+
+```dotenv
+MAILSECURITY_DNS_RESOLVER=unbound
+MAILSECURITY_DNS_PORT=53
+```
+
+Consulte [.env.example](.env.example) e [config.inc.php.dist](config.inc.php.dist). O nome do serviço Docker é resolvido automaticamente pela rede do container. Para usar o primeiro nameserver do arquivo /etc/resolv.conf, configure explicitamente o valor `system` **somente** se souber que o resolvedor é confiável, valida DNSSEC e preserva o bit AD. Sem um resolvedor configurado ou com configuração inválida, não há consulta DNSSEC e a indicação permanece inconclusiva. Não há fallback para DNS público ou descoberta automática de uma fonte desconhecida.
+
+O plugin não carrega arquivos .env diretamente: exporte as variáveis no processo PHP ou injete-as no serviço Docker via environment/env_file. No PHP-FPM, permita explicitamente as variáveis no pool se clear_env estiver ativo. Não exponha o resolvedor à internet.
+
+Exemplo de fragmento do Compose (adapte os nomes ao seu projeto existente):
+
+```yaml
+services:
+  roundcube:
+    environment:
+      MAILSECURITY_DNS_RESOLVER: unbound
+      MAILSECURITY_DNS_PORT: "53"
+```
+
+Os serviços Roundcube e Unbound devem compartilhar uma rede. Não é necessário mapear portas DNS no host.
 
 ## Evidência local assinada
 
-O modo completo depende de integração adicional no servidor de e-mail, não fornecida por este repositório. Sem essa integração, apenas verificações retroativas disponíveis serão realizadas.
+O modo completo depende de integração adicional no servidor de e-mail, não fornecida por este repositório. Sem essa integração, apenas verificações retroativas disponíveis serão realizadas. A verificação DKIM retroativa também depende de um serviço externo no socket Unix crypto/retroactive-runtime/dkim.sock (não fornecido pelo repositório): recebe tamanho de 4 bytes em ordem de rede seguido da mensagem bruta e devolve uma resposta JSON em uma linha. Sem esse serviço, DKIM retroativo permanece inconclusivo.
 
 Instale a chave pública ECDSA P-384 (secp384r1) do assinador confiável em crypto/security-p384.pem. Nunca copie a chave privada para o Roundcube ou GitHub.
 
@@ -74,6 +102,8 @@ Inclua o diretório do plugin na imagem personalizada ou monte-o somente para le
 4. Confirme que evidências adulteradas não são aceitas.
 5. Verifique os logs do PHP/Roundcube e a conectividade DNS/RDAP.
 6. Mensagens acima de 2.105.344 bytes não são avaliadas pelo fluxo atual.
+
+Execute também o teste CLI offline: `php dnssec-config-test.php`.
 
 ## Atualização e remoção
 

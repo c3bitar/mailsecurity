@@ -1,0 +1,7 @@
+<?php
+// Copy only the needed settings into Roundcube's active config/config.inc.php.
+// Leave null to read environment variables. An empty resolver disables queries.
+$config['mailsecurity_dns_resolver'] = null;
+$config['mailsecurity_dns_port'] = null;
+// Example: $config['mailsecurity_dns_resolver'] = 'unbound';
+// Or use the explicitly trusted system resolver: 'system'.
