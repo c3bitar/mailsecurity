@@ -210,7 +210,7 @@ def run_once(args):
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            print("offline-check: already running")
+            print("offline-check: already running", flush=True)
             return False
         connection = sqlite3.connect(args.state, timeout=10)
         os.chmod(args.state, 0o600)
@@ -220,13 +220,13 @@ def run_once(args):
         used_row = connection.execute("SELECT count FROM daily_usage WHERE day=?", (day,)).fetchone()
         used = used_row[0] if used_row else 0
         if used >= args.limit:
-            print("offline-check: daily limit reached")
+            print("offline-check: daily limit reached", flush=True)
             connection.close()
             return False
         candidates = pending_candidates(args.mail_root, args.log_root, connection, now)
         connection.commit()
         if not candidates:
-            print("offline-check: no pending candidate")
+            print("offline-check: no pending candidate", flush=True)
             connection.close()
             return False
         candidate = candidates[0]
@@ -250,13 +250,15 @@ def run_once(args):
                 os.chown(receipt, 0, args.web_gid)
                 os.chmod(receipt, 0o640)
             record_attempt(connection, candidate, "done", attempt_count, None, finished)
-            print("offline-check: archived or already archived")
+            print("offline-check: archived or already archived", flush=True)
         else:
             transient = "DKIM verification unavailable" in error or "timed out" in error.lower()
             next_attempt = finished + dt.timedelta(days=1) if transient and attempt_count < 3 else None
             status = "retry" if next_attempt else "failed"
             record_attempt(connection, candidate, status, attempt_count, next_attempt, finished)
-            print("offline-check: verification failed")
+            category = "dkim-unavailable" if "DKIM verification unavailable" in error else (
+                "timeout" if "timed out" in error.lower() else "validation-rejected")
+            print("offline-check: verification failed category=" + category, flush=True)
         connection.commit()
         connection.close()
         return True
