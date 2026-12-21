@@ -11,11 +11,17 @@ final class MailSecurityVerifier
 
     public static function verifyHistory(string $payload, string $signature): bool
     {
-        return self::check(
-            "mailsecurity-spamd-v1\n" . $payload,
-            $signature,
-            __DIR__ . '/history-p384.pem'
-        );
+        $signed = "mailsecurity-spamd-v1\n" . $payload;
+        foreach ([
+            __DIR__ . '/history-p384.pem',
+            __DIR__ . '/history-automation.pub',
+        ] as $keyPath) {
+            if (self::check($signed, $signature, $keyPath)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function check(string $payload, string $signature, string $keyPath): bool

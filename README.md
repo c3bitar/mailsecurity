@@ -109,9 +109,11 @@ Para uma mensagem original de um Maildir administrado localmente, o operador pod
 
 A ferramenta `tools/archive_spamd.py` requer Python 3.10+, OpenSSL, o socket local de verificação DKIM e um log de texto com o formato suportado. Confira o resultado da entrega no log antes da importação. A ferramenta valida o domínio DKIM, a cobertura do Message-ID, os horários e os símbolos registrados. Recusa correspondências ausentes ou duplicadas e só importa resultados PASS explícitos e sem conflito. O administrador deve verificar se não há duplicatas em outros arquivos rotacionados. Um PASS de HELO não equivale a um PASS de MAIL FROM.
 
-O conferidor não percorre a caixa postal nem roda como serviço; cada chamada recebe uma mensagem escolhida pelo operador. Não há banco SQL. O recibo assinado funciona como índice persistente: o nome deriva do hash SHA-384 da conta e da mensagem normalizada. Se um recibo válido da mesma chave já estiver em `--history` (ou em `--output`, quando `--history` não for informado), a ferramenta encerra sem repetir a validação DKIM nem ler o log. Um recibo inválido, assinado por outra chave ou conflitante interrompe a execução e não é substituído. Aponte `--history` para o diretório permanente de recibos para que a deduplicação continue mesmo quando a pasta de preparação for limpa.
+O comando `archive_spamd.py` processa uma mensagem por chamada. Para a fila diária existe também `tools/archive_spamd_batch.py`: ele consulta Maildir e logs locais, faz no máximo uma verificação por intervalo e guarda o estado de tentativas em SQLite. O banco contém hashes de conta+Message-ID, estado e tentativas; não guarda conteúdo de mensagens. Os recibos assinados continuam sendo o índice dos resultados concluídos. Uma repetição válida é ignorada antes da validação DKIM e da leitura do log. Recibos inválidos ou conflitantes interrompem a execução sem substituição.
 
-Use uma chave P-384 exclusiva da auditoria, guarde-a fora do servidor web com permissão 0600 e instale apenas a chave pública em `crypto/history-p384.pem`. Exemplo com caminhos definidos pelo administrador em um terminal protegido
+Na VPS, os limites editáveis ficam em `/opt/mail-docker/production-mailsecurity/offline-checker/.env`, fora do diretório web. `OFFLINE_MAX_PER_DAY` aceita valores de 1 a 500 e o padrão é 500; `OFFLINE_INTERVAL_SECONDS=173` espaça uma verificação por vez em cerca de 2 min 53 s; `OFFLINE_IDLE_INTERVAL_SECONDS=3600` reduz a consulta da fila a uma vez por hora quando não há candidatos. O teto diário vale para todas as contas juntas. Após editar o `.env`, reinicie `mailsecurity-offline-check.service` para aplicar os valores. O conferidor não abre conexão SMTP nem envia mensagens. Ele usa um socket local de verificação DKIM e recibos assinados.
+
+Use uma chave P-384 exclusiva da auditoria, guarde-a fora do servidor web com permissão 0600 e instale apenas a chave pública. A VPS aceita a chave histórica `crypto/history-p384.pem` e a chave do conferidor automático `crypto/history-automation.pub`. A chave privada automática fica em `/opt/mail-docker/production-mailsecurity/offline-checker/history-p384.key`, acessível apenas ao serviço root. Exemplo com caminhos definidos pelo administrador em um terminal protegido
 
 ```sh
 python3 tools/archive_spamd.py --message "$ORIGINAL" --account "$ACCOUNT" \
@@ -120,7 +122,7 @@ python3 tools/archive_spamd.py --message "$ORIGINAL" --account "$ACCOUNT" \
   --history "$PUBLISHED_HISTORY_DIR"
 ```
 
-Instale o recibo JSON com extensão `.receipt` em `crypto/delivery-history/` preservando o nome. Proteja o diretório contra acesso HTTP e escrita pelo PHP. Mantenha o diretório e a chave pública locais nas atualizações. O recibo assinado liga os resultados à conta normalizada e ao conteúdo integral da mensagem com quebras de linha LF. Não armazena o endereço, o identificador da mensagem, o texto ou os anexos. Evidências locais presentes, mesmo inválidas, impedem a substituição por recibos históricos. Uma importação não modifica o Maildir.
+Instale o recibo JSON com extensão `.receipt` em `crypto/delivery-history/` preservando o nome. Proteja o diretório contra escrita pelo PHP e mantenha a leitura disponível para exibir o recibo. O recibo assinado liga os resultados à conta normalizada e ao conteúdo integral da mensagem com quebras de linha LF. Não armazena o endereço, o identificador da mensagem, o texto ou os anexos. Evidências locais presentes, mesmo inválidas, impedem a substituição por recibos históricos. Uma importação não modifica o Maildir.
 
 ## Docker
 

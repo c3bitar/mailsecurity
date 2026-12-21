@@ -67,6 +67,8 @@ class TestArchive(unittest.TestCase):
             log = root / "spamd.log"
             output = root / "receipts"
             history = root / "installed-history"
+            legacy_key = root / "legacy.pem"
+            legacy_public = root / "legacy-public.pem"
             output.mkdir(mode=0o700)
             history.mkdir(mode=0o700)
             message.write_bytes(RAW)
@@ -76,12 +78,22 @@ class TestArchive(unittest.TestCase):
                 ["openssl", "ecparam", "-name", "secp384r1", "-genkey", "-noout",
                  "-out", str(key)], check=True, stdout=subprocess.DEVNULL,
             )
+            subprocess.run(
+                ["openssl", "ecparam", "-name", "secp384r1", "-genkey", "-noout",
+                 "-out", str(legacy_key)], check=True, stdout=subprocess.DEVNULL,
+            )
+            subprocess.run(
+                ["openssl", "pkey", "-in", str(legacy_key), "-pubout", "-out",
+                 str(legacy_public)], check=True, stdout=subprocess.DEVNULL,
+            )
             os.chmod(key, 0o600)
+            os.chmod(legacy_key, 0o600)
+            os.chmod(legacy_public, 0o644)
             account = "user@example.test"
             digest = hashlib.sha384(account.encode() + b"\0" + RAW).hexdigest()
             payload = f"mailsecurity-spamd-v1\n{digest}\npass\npass\n".encode()
             signature = subprocess.run(
-                ["openssl", "dgst", "-sha384", "-sign", str(key)], input=payload,
+                ["openssl", "dgst", "-sha384", "-sign", str(legacy_key)], input=payload,
                 check=True, stdout=subprocess.PIPE,
             ).stdout
             receipt = history / (digest + ".receipt")
@@ -91,10 +103,12 @@ class TestArchive(unittest.TestCase):
             }), encoding="ascii")
             os.chmod(receipt, 0o600)
 
-            self.assertEqual(existing_receipt(receipt, digest, key), ("pass", "pass"))
+            self.assertEqual(existing_receipt(receipt, digest, key, legacy_public),
+                             ("pass", "pass"))
             arguments = ["archive_spamd.py", "--message", str(message), "--account", account,
                          "--log", str(log), "--key", str(key), "--output", str(output),
                          "--history", str(history),
+                         "--history-public-key", str(legacy_public),
                          "--dkim-socket", str(root / "missing.sock")]
             captured = io.StringIO()
             with patch.object(sys, "argv", arguments), \

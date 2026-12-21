@@ -1,0 +1,28 @@
+[Unit]
+Description=Rate-limited offline MailSecurity authentication checker
+After=docker.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+EnvironmentFile=/opt/mail-docker/production-mailsecurity/offline-checker/.env
+WorkingDirectory=/opt/mail-docker/production-webmail/plugins/mailsecurity
+ExecStart=/usr/bin/python3 -B /opt/mail-docker/production-webmail/plugins/mailsecurity/tools/archive_spamd_batch.py --loop
+Restart=on-failure
+RestartSec=15s
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX
+ReadOnlyPaths=/var/lib/docker/volumes/mail-production-maildata/_data /var/log
+ReadWritePaths=/opt/mail-docker/production-mailsecurity/offline-checker
+ReadWritePaths=/opt/mail-docker/production-webmail/plugins/mailsecurity/crypto/delivery-history
+
+[Install]
+WantedBy=multi-user.target

@@ -96,7 +96,7 @@ def extract(raw, mtime, lines, signer):
     return spf, dmarc
 
 
-def existing_receipt(path, digest, key):
+def existing_receipt(path, digest, key, history_public_key=None):
     """Return a verified prior result, failing closed on a bad receipt."""
     try:
         info = path.lstat()
@@ -133,13 +133,20 @@ def existing_receipt(path, digest, key):
             os.chmod(public_key, 0o600)
             signature_file.write_bytes(signature)
             os.chmod(signature_file, 0o600)
-            verified = subprocess.run(
-                ["openssl", "dgst", "-sha384", "-verify", str(public_key),
+            public_keys = [public_key]
+            if history_public_key is not None:
+                history_info = history_public_key.lstat()
+                require(stat.S_ISREG(history_info.st_mode)
+                        and not (history_info.st_mode & 0o022),
+                        "History public key is not a safe regular file")
+                public_keys.append(history_public_key)
+            verified = any(subprocess.run(
+                ["openssl", "dgst", "-sha384", "-verify", str(candidate),
                  "-signature", str(signature_file)],
                 input=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 check=False, timeout=5,
-            )
-        require(verified.returncode == 0,
+            ).returncode == 0 for candidate in public_keys)
+        require(verified,
                 "Existing receipt is invalid or signed with another key")
     except (OSError, subprocess.SubprocessError) as error:
         raise ValueError("Could not verify existing receipt") from error
@@ -152,6 +159,8 @@ def main():
         parser.add_argument("--" + option, type=Path, required=True)
     parser.add_argument("--history", type=Path,
                         help="persistent receipt directory used to skip prior imports")
+    parser.add_argument("--history-public-key", type=Path,
+                        help="additional public key accepted for existing receipts")
     parser.add_argument("--account", required=True)
     args = parser.parse_args()
     os.umask(0o077)
@@ -174,7 +183,8 @@ def main():
     index_paths = [history_dir / (digest + ".receipt")]
     if receipt_path != index_paths[0]:
         index_paths.append(receipt_path)
-    prior_results = [existing_receipt(path, digest, args.key) for path in index_paths]
+    prior_results = [existing_receipt(path, digest, args.key, args.history_public_key)
+                     for path in index_paths]
     found = [result for result in prior_results if result is not None]
     require(not found or all(result == found[0] for result in found),
             "Conflicting signed receipts for this message")
@@ -192,7 +202,7 @@ def main():
         with receipt_path.open("x") as output:
             json.dump(record, output)
     except FileExistsError:
-        prior = existing_receipt(receipt_path, digest, args.key)
+        prior = existing_receipt(receipt_path, digest, args.key, args.history_public_key)
         require(prior is not None, "Receipt was created concurrently and is invalid")
         print("Already archived; skipped:", "SPF", prior[0], "DMARC", prior[1])
         return
