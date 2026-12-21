@@ -124,7 +124,7 @@ final class MailSecurityRetroactive
             }
             $result[$name] = match ($name) {
                 'DKIM' => MailSecurityDKIM::verify($raw),
-                'SPF' => MailSecuritySPF::explain($header, $result['DKIM']),
+                'SPF' => MailSecuritySPF::explain($header),
                 'DMARC' => MailSecurityDMARC::verify($header, $result['DKIM']),
             };
         }

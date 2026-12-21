@@ -43,8 +43,11 @@ $dkim = ['state' => 'verified', 'signing_domain' => 'sender.example'];
 check(MailSecurityDMARC::verify($header, $dkim)['state'] === 'transition', 'alignment alone without DNS');
 check(MailSecurityDMARC::verify($header . "\nFrom:", $dkim)['state'] === 'unknown', 'duplicate author');
 check(MailSecurityDMARC::verify($header, ['state'=>'verified', 'signing_domain'=>'else.example'])['state'] === 'unknown', 'other signer');
+$crossDomain = "Return-Path: <bounce@mailer.other.example>\nFrom: Sender <a@sender.example>";
+check(MailSecuritySPF::envelopeDomain($crossDomain) === 'mailer.other.example', 'SPF envelope independent of DKIM domain');
+check(MailSecuritySPF::envelopeDomain($crossDomain . "\nReturn-Path: <another@sender.example>") === null, 'ambiguous Return-Path rejected');
 $forged = $header . "\nReceived: from example [192.0.2.3]\nAuthentication-Results: fake; spf=pass; dmarc=pass\nX-Spam-Report: SPF_PASS DMARC_PASS";
-check(MailSecuritySPF::explain($forged, $dkim)['state'] === 'unknown', 'untrusted headers cannot pass SPF');
+check(MailSecuritySPF::explain($forged)['state'] !== 'verified', 'untrusted headers cannot pass SPF');
 
 // Load a copy of the receipt reader with a temporary key, never production keys.
 $temp = sys_get_temp_dir() . '/mailsecurity-' . bin2hex(random_bytes(8));

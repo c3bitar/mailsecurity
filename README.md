@@ -97,7 +97,9 @@ O assinador deve remover cabeçalhos locais fornecidos por remetentes externos e
 
 ## SPF e DMARC em mensagens antigas
 
-O SPF verifica a autorização do IP SMTP pelo domínio do envelope (MAIL FROM). Esse domínio pode diferir tanto do remetente visível quanto do domínio assinante DKIM. Sem um resultado confiável de entrega, o indicador permanece desconhecido. Para explicar a situação, o plugin pode verificar a existência atual de uma política SPF protegida por DNSSEC no domínio indicado em Return-Path, limitado ao domínio DKIM verificado ou a um subdomínio dele. Essa consulta não executa uma avaliação SPF do IP original.
+O SPF verifica a autorização do IP SMTP pelo domínio do envelope (MAIL FROM). Esse domínio pode diferir tanto do remetente visível quanto do domínio assinante DKIM. O plugin identifica o domínio do Return-Path sem exigir alinhamento com DKIM. Uma política SPF única e atual, confirmada por DNSSEC, aparece como inconclusiva/amarela: a consulta não avalia o IP SMTP original. Verde ou vermelho só vêm de um resultado de entrega confiável e assinado pelo servidor ou de um recibo histórico auditado.
+
+A mesma avaliação é usada ao abrir mensagens em qualquer pasta, inclusive Enviadas. Uma cópia enviada só recebe um resultado SPF verde/vermelho se houver evidência confiável da avaliação feita durante a entrega; a publicação atual do SPF, sozinha, não comprova a aceitação da mensagem pelo servidor destinatário.
 
 Na ausência de resultado histórico, a reavaliação DMARC exige DKIM válido, um único From com domínio idêntico ao assinante verificado e uma política direta e inequívoca em `_dmarc` confirmada pelo resolvedor DNSSEC configurado. O detalhe distingue a reavaliação atual do resultado na entrega. A implementação é conservadora e não infere alinhamento relaxado, política herdada ou autorização do IP a partir de cabeçalhos da mensagem. Uma política `p=reject` orienta o tratamento das falhas de autenticação.
 

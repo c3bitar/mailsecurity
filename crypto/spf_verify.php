@@ -6,36 +6,65 @@ require_once __DIR__ . '/dnssec_verify.php';
 
 final class MailSecuritySPF
 {
-    public static function explain(string $header, array $dkim): array
+    private static function unknown(string $detail): array
     {
-        $unknown = [
-            'state' => 'unknown',
-            'detail' => 'Sem resultado confiável da entrega. SPF requer o IP SMTP e o domínio do envelope.',
-        ];
+        return ['state' => 'unknown', 'detail' => $detail];
+    }
 
-        // Return-Path is only a hint for a policy lookup. Never use a Received
-        // or a DKIM domain as proof of the connecting IP or MAIL FROM.
-        if (($dkim['state'] ?? '') !== 'verified'
-            || !is_string($dkim['signing_domain'] ?? null)
-            || preg_match_all('/^Return-Path:(.*)$/mi', $header, $matches) !== 1
-            || !preg_match('/^<([^<>]+)>$/D', trim($matches[1][0]), $path)
+    /** Extract only the envelope domain; this is not an SPF verdict. */
+    public static function envelopeDomain(string $header): ?string
+    {
+        if (preg_match_all('/^Return-Path:[ \t]*(.*)$/mi', $header, $matches) !== 1
+            || !preg_match('/\A<([^<>]+)>\z/D', trim($matches[1][0]), $path)
             || !filter_var($path[1], FILTER_VALIDATE_EMAIL)) {
-            return $unknown;
+            return null;
         }
 
-        $signer = strtolower($dkim['signing_domain']);
-        $domain = strtolower(substr(strrchr($path[1], '@'), 1));
-        if (!str_contains($signer, '.')
-            || !filter_var($signer, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
-            || ($domain !== $signer && !str_ends_with($domain, '.' . $signer))) {
-            return $unknown;
+        $at = strrpos($path[1], '@');
+        if ($at === false) {
+            return null;
         }
 
-        $records = preg_grep('/^v=spf1(?: |$)/i', MailSecurityDNSSEC::authenticatedTxt($domain));
+        $domain = strtolower(substr($path[1], $at + 1));
+        if (!filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
+            return null;
+        }
+
+        return $domain;
+    }
+
+    public static function explain(string $header): array
+    {
+        $domain = self::envelopeDomain($header);
+        if ($domain === null) {
+            return self::unknown(
+                'SPF: dominio MAIL FROM ausente ou ambiguo; resultado da entrega nao comprovado'
+            );
+        }
+
+        // SPF is independent of DKIM alignment. A current policy lookup can
+        // explain the envelope domain but cannot prove the historical IP.
+        $records = preg_grep(
+            '/^v=spf1(?:[ \t]|$)/i',
+            MailSecurityDNSSEC::authenticatedTxt($domain)
+        ) ?: [];
+
         if (count($records) === 1) {
-            $unknown['detail'] = "Política SPF publicada hoje para $domain (DNSSEC). "
-                . 'A autorização do IP na entrega não foi comprovada.';
+            return [
+                'state' => 'transition',
+                'detail' => "SPF: politica atual confirmada por DNSSEC em $domain; IP SMTP e resultado na entrega nao comprovados",
+            ];
         }
-        return $unknown;
+
+        if (count($records) > 1) {
+            return [
+                'state' => 'failed',
+                'detail' => "SPF: multiplos registros publicados em $domain (permerror); resultado historico da entrega nao comprovado",
+            ];
+        }
+
+        return self::unknown(
+            "SPF: nenhum registro unico autenticado por DNSSEC em $domain; resultado da entrega nao comprovado"
+        );
     }
 }
