@@ -103,6 +103,14 @@ class mailsecurity extends rcube_plugin
                 MailSecurityIndicatorPolicy::unknown();
         }
 
+        $checkedAt = gmdate('Y-m-d\\TH:i:s\\Z');
+        foreach ($result as &$indicator) {
+            if (($indicator['state'] ?? '') === 'verified') {
+                $indicator['checked_at'] = $checkedAt;
+            }
+        }
+        unset($indicator);
+
         $rcmail->output->set_env(
             'mailsecurity_indicators',
             $result

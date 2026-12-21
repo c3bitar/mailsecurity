@@ -18,6 +18,19 @@
         unknown: '\u2212'
     };
 
+    function formatCheckedDate(value) {
+        const date = new Date(value);
+        if (!value || Number.isNaN(date.getTime())) {
+            return '';
+        }
+
+        return new Intl.DateTimeFormat('pt-BR', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric'
+        }).format(date);
+    }
+
     function render() {
         if (!window.rcmail || !rcmail.env) {
             return;
@@ -76,13 +89,17 @@
                 typeof record.detail === 'string'
                 ? record.detail
                 : 'Evidencia nao verificada';
+            const checkedDate = state === 'verified'
+                ? formatCheckedDate(record.checked_at)
+                : '';
 
             const badge = document.createElement('span');
 
             badge.className =
                 'mailsecurity-indicator ' + state;
 
-            badge.title = item[1] + ': ' + detail;
+            badge.title = item[1] + ': ' + detail
+                + (checkedDate ? '; conferido em ' + checkedDate : '');
 
             badge.setAttribute(
                 'aria-label',
@@ -94,12 +111,26 @@
             icon.className = 'mailsecurity-icon';
             icon.textContent = states[state];
 
+            if (state === 'verified') {
+                const lock = document.createElement('span');
+                lock.className = 'mailsecurity-lock';
+                lock.setAttribute('aria-hidden', 'true');
+                badge.appendChild(lock);
+            }
+
             const label = document.createElement('span');
 
             label.textContent = item[0];
 
             badge.appendChild(icon);
             badge.appendChild(label);
+            if (checkedDate) {
+                const stamp = document.createElement('span');
+                stamp.className = 'mailsecurity-date';
+                stamp.textContent = checkedDate;
+                stamp.setAttribute('aria-label', 'Conferido em ' + checkedDate);
+                badge.appendChild(stamp);
+            }
             panel.appendChild(badge);
         });
     }

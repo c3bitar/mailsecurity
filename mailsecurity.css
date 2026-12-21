@@ -31,6 +31,40 @@
     font-weight: 900;
 }
 
+.mailsecurity-lock {
+    position: relative;
+    display: inline-block;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 9px;
+    height: 7px;
+    margin: 4px 1px 0 0;
+    border: 1.5px solid currentColor;
+    border-radius: 2px;
+}
+
+.mailsecurity-lock::before {
+    position: absolute;
+    top: -6px;
+    left: 1px;
+    box-sizing: border-box;
+    width: 4px;
+    height: 5px;
+    border: 1.5px solid currentColor;
+    border-bottom: 0;
+    border-radius: 4px 4px 0 0;
+    content: '';
+}
+
+.mailsecurity-date {
+    margin-left: 3px;
+    padding-left: 5px;
+    border-left: 1px solid currentColor;
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
 .mailsecurity-indicator.verified {
     color: #16803c;
 }

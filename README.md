@@ -16,6 +16,8 @@ Plugin de indicadores de segurança para mensagens recebidas no Roundcube. Licen
 
 Verde: verificado; amarelo: transição ou avaliação inconclusiva; vermelho: falha; cinza: desconhecido. Um indicador verde não garante que uma mensagem seja legítima.
 
+Indicadores verdes exibem um cadeado pequeno e a data local em que o servidor conferiu o resultado. Os demais estados não recebem cadeado nem carimbo.
+
 RX e CRYPT são independentes. RX só aprova TLS 1.2/1.3 e uma cifra da lista permitida quando os dados vêm do recibo local assinado pelo servidor. Mensagens antigas não provam o TLS usado no recebimento e ficam desconhecidas.
 
 CRYPT só fica verde quando a evidência local assinada diz que a criptografia do conteúdo foi validada pelo serviço confiável de entrega. A detecção retroativa de um envelope S/MIME/OpenPGP fica amarela porque um MIME declarado não prova que o conteúdo possa ser descriptografado ou que a criptografia seja válida. O plugin não guarda chaves privadas nem descriptografa mensagens. Sem a chave privada do destinatário ou um verificador confiável no servidor, essa validação não é possível.
