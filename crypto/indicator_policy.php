@@ -15,7 +15,7 @@ final class MailSecurityIndicatorPolicy
         $result = [];
 
         foreach (
-            ['SPF', 'DKIM', 'DMARC', 'DOMAIN', 'DNSSEC', 'CRYPT']
+            ['SPF', 'DKIM', 'DMARC', 'DOMAIN', 'DNSSEC', 'RX', 'CRYPT']
             as $name
         ) {
             $result[$name] = [
@@ -110,11 +110,8 @@ final class MailSecurityIndicatorPolicy
             )
         };
 
-        $result['CRYPT'] =
-            MailSecurityCrypt::evaluate(
-                $data,
-                $raw
-            );
+        $result['RX'] = MailSecurityCrypt::evaluateRx($data);
+        $result['CRYPT'] = MailSecurityCrypt::evaluateContent($data, $raw);
 
         return MailSecurityRetroactive::apply($raw, $result, $data);
     }

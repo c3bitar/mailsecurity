@@ -105,32 +105,15 @@ final class MailSecurityRetroactive
             }
         }
 
-        if (
-            ($result['CRYPT']['state'] ?? '') === 'unknown'
-        ) {
-            $encrypted = preg_match(
-                '~^Content-Type:[ \t]*'
-                . '(?:multipart/encrypted'
-                . '|application/(?:x-)?pkcs7-mime'
-                . '|application/pgp-encrypted)\b~mi',
-                $header
-            ) === 1;
+        if (($result['RX']['state'] ?? 'unknown') === 'unknown') {
+            $result['RX'] = MailSecurityCrypt::evaluateRx($recorded);
+        }
 
-            $encrypted = $encrypted || str_contains(
-                $body,
-                '-----BEGIN PGP MESSAGE-----'
+        if (($result['CRYPT']['state'] ?? 'unknown') === 'unknown') {
+            $result['CRYPT'] = MailSecurityCrypt::evaluateContent(
+                $recorded,
+                $raw
             );
-
-            if ($encrypted) {
-                $result['CRYPT']['detail'] =
-                    'Retroativo: formato criptografico '
-                    . 'declarado; criptografia nao validada; '
-                    . 'TLS historico nao comprovado';
-            } else {
-                $result['CRYPT']['detail'] =
-                    'Retroativo: criptografia nao comprovada; '
-                    . 'TLS historico nao verificado';
-            }
         }
 
         // Preserve explicit local verdicts (including NONE). Only fill gaps.

@@ -7,7 +7,8 @@
         ['DMARC', 'Alinhamento da autenticacao'],
         ['DOMAIN', 'Registro do dominio'],
         ['DNSSEC', 'Validacao criptografica DNS'],
-        ['CRYPT', 'Verificacao da criptografia']
+        ['RX', 'Criptografia do transporte de entrada'],
+        ['CRYPT', 'Criptografia do conteudo da mensagem']
     ];
 
     const states = {

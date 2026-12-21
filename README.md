@@ -11,11 +11,14 @@ Plugin de indicadores de segurança para mensagens recebidas no Roundcube. Licen
 | DMARC | Resultado da entrega ou reavaliação atual com DKIM alinhado e política DNSSEC |
 | DOMAIN | Consulta de registro do domínio |
 | DNSSEC | Validação por resolvedor DNSSEC confiável |
-| CRYPT | Avaliação criptográfica atual, incluindo dados SMTP assinados |
+| RX | Criptografia do transporte SMTP recebido, usando evidência local assinada |
+| CRYPT | Evidência de criptografia do conteúdo e detecção de envelopes S/MIME/OpenPGP |
 
 Verde: verificado; amarelo: transição ou avaliação inconclusiva; vermelho: falha; cinza: desconhecido. Um indicador verde não garante que uma mensagem seja legítima.
 
-RX separado e extração de curvas do envelope S/MIME/OpenPGP estão planejados, mas ainda não implementados nesta versão.
+RX e CRYPT são independentes. RX só aprova TLS 1.2/1.3 e uma cifra da lista permitida quando os dados vêm do recibo local assinado pelo servidor. Mensagens antigas não provam o TLS usado no recebimento e ficam desconhecidas.
+
+CRYPT só fica verde quando a evidência local assinada diz que a criptografia do conteúdo foi validada pelo serviço confiável de entrega. A detecção retroativa de um envelope S/MIME/OpenPGP fica amarela porque um MIME declarado não prova que o conteúdo possa ser descriptografado ou que a criptografia seja válida. O plugin não guarda chaves privadas nem descriptografa mensagens. Sem a chave privada do destinatário ou um verificador confiável no servidor, essa validação não é possível.
 
 ## Requisitos
 
@@ -130,6 +133,7 @@ Execute os testes offline na raiz do repositório
 ```sh
 php dnssec-config-test.php
 php tests/auth-test.php
+php tests/crypt-test.php
 python3 -B -m unittest discover -s tests -v
 ```
 
