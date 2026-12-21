@@ -6,6 +6,20 @@ final class MailSecurityVerifier
         string $payload,
         string $signature
     ): bool {
+        return self::check($payload, $signature, __DIR__ . '/security-p384.pem');
+    }
+
+    public static function verifyHistory(string $payload, string $signature): bool
+    {
+        return self::check(
+            "mailsecurity-spamd-v1\n" . $payload,
+            $signature,
+            __DIR__ . '/history-p384.pem'
+        );
+    }
+
+    private static function check(string $payload, string $signature, string $keyPath): bool
+    {
         if (
             strlen($payload) === 0 ||
             strlen($payload) > 16384 ||
@@ -24,9 +38,7 @@ final class MailSecurityVerifier
             return false;
         }
 
-        $pem = file_get_contents(
-            __DIR__ . '/security-p384.pem'
-        );
+        $pem = @file_get_contents($keyPath);
 
         if ($pem === false) {
             return false;

@@ -106,6 +106,19 @@ final class MailSecurityDNSSEC
             );
         }
 
+        $reply = self::query($domain, 6);
+        if ($reply === null) {
+            return $unknown;
+        }
+
+        return self::$cache[$domain] = self::parse($reply[0], $reply[1], $domain);
+    }
+
+    private static function query(string $domain, int $type): ?array
+    {
+        if (self::$endpoint === null) {
+            return null;
+        }
         try {
             $id = random_int(0, 65535);
 
@@ -123,7 +136,7 @@ final class MailSecurityDNSSEC
                 $query .= chr(strlen($label)) . $label;
             }
 
-            $query .= "\x00" . pack('nn', 6, 1);
+            $query .= "\x00" . pack('nn', $type, 1);
 
             // EDNS, tamanho UDP 1232, bit DNSSEC DO.
             $query .= "\x00" . pack(
@@ -142,14 +155,14 @@ final class MailSecurityDNSSEC
             );
 
             if ($socket === false) {
-                return $unknown;
+                return null;
             }
 
             try {
                 stream_set_timeout($socket, 2);
 
                 if (fwrite($socket, $query) !== strlen($query)) {
-                    return $unknown;
+                    return null;
                 }
 
                 $response = fread($socket, 65535);
@@ -161,20 +174,33 @@ final class MailSecurityDNSSEC
                 !is_string($response) ||
                 strlen($response) < 12
             ) {
-                return $unknown;
+                return null;
             }
 
-            $result = self::parse(
-                $response,
-                $id,
-                $domain
-            );
-
-            return self::$cache[$domain] = $result;
-
+            return [$response, $id];
         } catch (Throwable $error) {
-            return $unknown;
+            return null;
         }
+    }
+
+    /** Only positive, DNSSEC-authenticated TXT answers for the queried owner. */
+    public static function authenticatedTxt(string $owner): array
+    {
+        $owner = strtolower($owner);
+        $domain = preg_replace('/^_dmarc\./', '', $owner);
+        if (strlen($owner) > 253 || !str_contains($domain, '.')
+            || !filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
+            || filter_var($domain, FILTER_VALIDATE_IP)) {
+            return [];
+        }
+        $reply = self::query($owner, 16);
+        return $reply === null ? [] : self::parseTxt($reply[0], $reply[1], $owner);
+    }
+
+    public static function parseTxt(string $packet, int $id, string $owner): array
+    {
+        $reply = self::parseResponse($packet, $id, $owner, 16);
+        return $reply['records'] ?? [];
     }
 
     private static function readName(
@@ -231,11 +257,11 @@ final class MailSecurityDNSSEC
                 throw new RuntimeException('DNS label');
             }
 
-            $labels[] = substr(
-                $packet,
-                $cursor,
-                $length
-            );
+            $label = substr($packet, $cursor, $length);
+            if (str_contains($label, '.')) {
+                throw new RuntimeException('DNS label separator');
+            }
+            $labels[] = $label;
 
             $cursor += $length;
         }
@@ -247,6 +273,15 @@ final class MailSecurityDNSSEC
         string $packet,
         int $id,
         string $domain
+    ): array {
+        return self::parseResponse($packet, $id, $domain, 6);
+    }
+
+    private static function parseResponse(
+        string $packet,
+        int $id,
+        string $domain,
+        int $type
     ): array {
         $unknown = self::result(
             'transition',
@@ -284,7 +319,7 @@ final class MailSecurityDNSSEC
             if (
                 $question !== strtolower($domain) ||
                 substr($packet, $offset, 4)
-                    !== pack('nn', 6, 1)
+                    !== pack('nn', $type, 1)
             ) {
                 return $unknown;
             }
@@ -303,6 +338,7 @@ final class MailSecurityDNSSEC
             }
 
             $positive = false;
+            $records = [];
             $ede = [];
 
             for ($i = 0; $i < $total; $i++) {
@@ -329,11 +365,22 @@ final class MailSecurityDNSSEC
 
                 if (
                     $i < $h['an'] &&
-                    $rr['type'] === 6 &&
+                    $rr['type'] === $type &&
                     $rr['class'] === 1 &&
                     $owner === strtolower($domain)
                 ) {
                     $positive = true;
+                    if ($type === 16) {
+                        $txt = '';
+                        for ($pos = $offset; $pos < $end; $pos += $len) {
+                            $len = ord($packet[$pos++]);
+                            if ($pos + $len > $end) {
+                                return $unknown;
+                            }
+                            $txt .= substr($packet, $pos, $len);
+                        }
+                        $records[] = $txt;
+                    }
                 }
 
                 if (
@@ -378,6 +425,9 @@ final class MailSecurityDNSSEC
                 $authenticated &&
                 $positive
             ) {
+                if ($type === 16) {
+                    return ['records' => $records];
+                }
                 return self::result(
                     'verified',
                     'DNSSEC: assinatura validada pelo resolvedor configurado'

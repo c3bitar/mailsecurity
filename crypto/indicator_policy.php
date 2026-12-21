@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/crypt_verify.php';
 
 require_once __DIR__ . '/message_verify.php';
+require_once __DIR__ . '/delivery_history.php';
 require_once __DIR__ . '/retroactive.php';
 
 final class MailSecurityIndicatorPolicy
@@ -67,6 +68,8 @@ final class MailSecurityIndicatorPolicy
                 return $result;
             }
 
+            // Only legacy mail without local evidence can use an archived result.
+            $result = MailSecurityDeliveryHistory::lookup($raw, $account) + $result;
             return MailSecurityRetroactive::apply(
                 $raw,
                 $result
@@ -113,6 +116,6 @@ final class MailSecurityIndicatorPolicy
                 $raw
             );
 
-        return MailSecurityRetroactive::apply($raw, $result);
+        return MailSecurityRetroactive::apply($raw, $result, $data);
     }
 }

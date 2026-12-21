@@ -6,9 +6,9 @@ Plugin de indicadores de segurança para mensagens recebidas no Roundcube. Licen
 
 | Indicador | Função |
 | --- | --- |
-| SPF | Resultado de autenticação SPF com evidência local assinada |
+| SPF | Resultado SPF da entrega com evidência local assinada ou histórico auditado |
 | DKIM | Resultado assinado ou verificação retroativa |
-| DMARC | Resultado assinado ou avaliação retroativa |
+| DMARC | Resultado da entrega ou reavaliação atual com DKIM alinhado e política DNSSEC |
 | DOMAIN | Consulta de registro do domínio |
 | DNSSEC | Validação por resolvedor DNSSEC confiável |
 | CRYPT | Avaliação criptográfica atual, incluindo dados SMTP assinados |
@@ -90,6 +90,28 @@ Instale a chave pública ECDSA P-384 (secp384r1) do assinador confiável em cryp
 
 O assinador deve remover cabeçalhos locais fornecidos por remetentes externos e produzir X-Local-MailSecurity (JSON codificado em Base64) e X-Local-MailSecurity-Signature (assinatura ECDSA SHA-384 em Base64). Consulte crypto/message_verify.php para o esquema exato, normalização LF, digest SHA-384 da mensagem sem os cabeçalhos de evidência, vínculo com a conta destinatária e tratamento dos cabeçalhos LMTP. Os campos obrigatórios incluem schema, purpose, account, digest, spf, dkim, dmarc, tls, curve, cipher, domain e content_crypto. Não fabrique evidência ausente.
 
+## SPF e DMARC em mensagens antigas
+
+O SPF verifica a autorização do IP SMTP pelo domínio do envelope (MAIL FROM). Esse domínio pode diferir tanto do remetente visível quanto do domínio assinante DKIM. Sem um resultado confiável de entrega, o indicador permanece desconhecido. Para explicar a situação, o plugin pode verificar a existência atual de uma política SPF protegida por DNSSEC no domínio indicado em Return-Path, limitado ao domínio DKIM verificado ou a um subdomínio dele. Essa consulta não executa uma avaliação SPF do IP original.
+
+Na ausência de resultado histórico, a reavaliação DMARC exige DKIM válido, um único From com domínio idêntico ao assinante verificado e uma política direta e inequívoca em `_dmarc` confirmada pelo resolvedor DNSSEC configurado. O detalhe distingue a reavaliação atual do resultado na entrega. A implementação é conservadora e não infere alinhamento relaxado, política herdada ou autorização do IP a partir de cabeçalhos da mensagem. Uma política `p=reject` orienta o tratamento das falhas de autenticação.
+
+### Importação opcional de resultados antigos do SpamAssassin
+
+Para uma mensagem original de um Maildir administrado localmente, o operador pode arquivar resultados históricos de um log confiável do spamd. É uma operação administrativa offline. O Roundcube não recebe acesso aos logs nem à chave privada. Nunca use uma mensagem fornecida por terceiros como prova da entrega. O arquivo, a data de entrega, o servidor de verificação e a associação à conta devem ter procedência confirmada pelo operador. A correlação com logs não constitui uma assinatura da época do recebimento.
+
+A ferramenta `tools/archive_spamd.py` requer Python 3.10+, OpenSSL, o socket local de verificação DKIM e um log de texto com o formato suportado. Confira o resultado da entrega no log antes da importação. A ferramenta valida o domínio DKIM, a cobertura do Message-ID, os horários e os símbolos registrados. Recusa correspondências ausentes ou duplicadas e só importa resultados PASS explícitos e sem conflito. O administrador deve verificar se não há duplicatas em outros arquivos rotacionados. Um PASS de HELO não equivale a um PASS de MAIL FROM.
+
+Use uma chave P-384 exclusiva da auditoria, guarde-a fora do servidor web com permissão 0600 e instale apenas a chave pública em `crypto/history-p384.pem`. Exemplo com caminhos definidos pelo administrador em um terminal protegido
+
+```sh
+python3 tools/archive_spamd.py --message "$ORIGINAL" --account "$ACCOUNT" \
+  --log "$SPAMD_LOG" --key "$AUDIT_PRIVATE_KEY" \
+  --dkim-socket "$DKIM_SOCKET" --output "$PRIVATE_STAGING_DIR"
+```
+
+Instale o recibo JSON com extensão `.receipt` em `crypto/delivery-history/` preservando o nome. Proteja o diretório contra acesso HTTP e escrita pelo PHP. Mantenha o diretório e a chave pública locais nas atualizações. O recibo assinado liga os resultados à conta normalizada e ao conteúdo integral da mensagem com quebras de linha LF. Não armazena o endereço, o identificador da mensagem, o texto ou os anexos. Evidências locais presentes, mesmo inválidas, impedem a substituição por recibos históricos. Uma importação não modifica o Maildir.
+
 ## Docker
 
 Inclua o diretório do plugin na imagem personalizada ou monte-o somente para leitura no diretório plugins do Roundcube. Persista a configuração e monte a chave pública separadamente. Configure o acesso ao resolvedor DNSSEC na rede Docker. Recrie apenas o serviço Roundcube após validar a configuração, seguindo o procedimento do seu Compose. Não é necessário expor portas adicionais.
@@ -103,7 +125,13 @@ Inclua o diretório do plugin na imagem personalizada ou monte-o somente para le
 5. Verifique os logs do PHP/Roundcube e a conectividade DNS/RDAP.
 6. Mensagens acima de 2.105.344 bytes não são avaliadas pelo fluxo atual.
 
-Execute também o teste CLI offline: `php dnssec-config-test.php`.
+Execute os testes offline na raiz do repositório
+
+```sh
+php dnssec-config-test.php
+php tests/auth-test.php
+python3 -B -m unittest discover -s tests -v
+```
 
 ## Atualização e remoção
 

@@ -9,3 +9,6 @@ config.inc.php
 *.sock
 *.log
 crypto/retroactive-runtime/
+crypto/delivery-history/
+__pycache__/
+*.py[cod]

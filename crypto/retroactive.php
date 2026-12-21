@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/dnssec_verify.php';
 
 require_once __DIR__ . '/dmarc_verify.php';
+require_once __DIR__ . '/spf_verify.php';
 
 require_once __DIR__ . '/dkim_verify.php';
 
@@ -14,7 +15,8 @@ final class MailSecurityRetroactive
 {
     public static function apply(
         string $raw,
-        array $result
+        array $result,
+        array $recorded = []
     ): array {
         if (strlen($raw) > 2105344) {
             return $result;
@@ -131,33 +133,18 @@ final class MailSecurityRetroactive
             }
         }
 
-        foreach (['SPF', 'DKIM', 'DMARC'] as $name) {
-            if (
-                ($result[$name]['state'] ?? '') === 'unknown'
-            ) {
-                $result[$name]['detail'] =
-                    'Retroativo: autenticacao historica '
-                    . 'ainda nao comprovada';
+        // Preserve explicit local verdicts (including NONE). Only fill gaps.
+        foreach (['DKIM', 'SPF', 'DMARC'] as $name) {
+            if (($result[$name]['state'] ?? '') !== 'unknown'
+                || ($recorded[strtolower($name)] ?? 'unknown') !== 'unknown') {
+                continue;
             }
+            $result[$name] = match ($name) {
+                'DKIM' => MailSecurityDKIM::verify($raw),
+                'SPF' => MailSecuritySPF::explain($header, $result['DKIM']),
+                'DMARC' => MailSecurityDMARC::verify($header, $result['DKIM']),
+            };
         }
-
-        if (
-            ($result['DKIM']['state'] ?? '') === 'unknown'
-        ) {
-            $result['DKIM'] =
-                MailSecurityDKIM::verify($raw);
-        }
-
-        if (
-            ($result['DMARC']['state'] ?? '') === 'unknown'
-        ) {
-            $result['DMARC'] =
-                MailSecurityDMARC::verify(
-                    $header,
-                    $result['DKIM']
-                );
-        }
-
 
         $result['DNSSEC'] = [
             'state' => 'transition',
