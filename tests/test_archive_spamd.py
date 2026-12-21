@@ -1,7 +1,18 @@
+import base64
+import contextlib
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
 from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
 
-from tools.archive_spamd import extract
+from tools.archive_spamd import existing_receipt, extract, main
 
 
 DATE = "Mon, 01 Jun 2026 14:20:30 +0000"
@@ -47,6 +58,56 @@ class TestArchive(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 extract(raw, mtime, [LOG], signer)
+
+    def test_signed_receipt_skips_before_rechecking_message(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            key = root / "audit.pem"
+            message = root / "message.eml"
+            log = root / "spamd.log"
+            output = root / "receipts"
+            history = root / "installed-history"
+            output.mkdir(mode=0o700)
+            history.mkdir(mode=0o700)
+            message.write_bytes(RAW)
+            log.write_text("", encoding="utf-8")
+            os.chmod(log, 0o600)
+            subprocess.run(
+                ["openssl", "ecparam", "-name", "secp384r1", "-genkey", "-noout",
+                 "-out", str(key)], check=True, stdout=subprocess.DEVNULL,
+            )
+            os.chmod(key, 0o600)
+            account = "user@example.test"
+            digest = hashlib.sha384(account.encode() + b"\0" + RAW).hexdigest()
+            payload = f"mailsecurity-spamd-v1\n{digest}\npass\npass\n".encode()
+            signature = subprocess.run(
+                ["openssl", "dgst", "-sha384", "-sign", str(key)], input=payload,
+                check=True, stdout=subprocess.PIPE,
+            ).stdout
+            receipt = history / (digest + ".receipt")
+            receipt.write_text(json.dumps({
+                "spf": "pass", "dmarc": "pass",
+                "signature": base64.b64encode(signature).decode("ascii"),
+            }), encoding="ascii")
+            os.chmod(receipt, 0o600)
+
+            self.assertEqual(existing_receipt(receipt, digest, key), ("pass", "pass"))
+            arguments = ["archive_spamd.py", "--message", str(message), "--account", account,
+                         "--log", str(log), "--key", str(key), "--output", str(output),
+                         "--history", str(history),
+                         "--dkim-socket", str(root / "missing.sock")]
+            captured = io.StringIO()
+            with patch.object(sys, "argv", arguments), \
+                    patch("tools.archive_spamd.verified_signer") as verify, \
+                    contextlib.redirect_stdout(captured):
+                main()
+            verify.assert_not_called()
+            self.assertIn("Already archived; skipped", captured.getvalue())
+
+            receipt.write_text('{"spf":"pass","dmarc":"pass","signature":"bad"}',
+                               encoding="ascii")
+            with self.assertRaises(ValueError):
+                existing_receipt(receipt, digest, key)
 
 
 if __name__ == '__main__':

@@ -10,6 +10,7 @@ import socket
 import stat
 import struct
 import subprocess
+import tempfile
 from email import policy
 from email.parser import BytesHeaderParser
 from email.utils import parsedate_to_datetime
@@ -95,10 +96,62 @@ def extract(raw, mtime, lines, signer):
     return spf, dmarc
 
 
+def existing_receipt(path, digest, key):
+    """Return a verified prior result, failing closed on a bad receipt."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    require(stat.S_ISREG(info.st_mode) and not (info.st_mode & 0o022),
+            "Existing receipt is not a safe regular file")
+    require(info.st_size <= 1024, "Existing receipt is too large")
+    try:
+        record = json.loads(path.read_text(encoding="ascii"))
+        require(isinstance(record, dict) and set(record) == {"spf", "dmarc", "signature"},
+                "Invalid existing receipt")
+        spf, dmarc = record["spf"], record["dmarc"]
+        require(spf in {"pass", "fail", "unknown"}
+                and dmarc in {"pass", "fail", "unknown"}
+                and (spf, dmarc) != ("unknown", "unknown"),
+                "Invalid existing receipt results")
+        signature = base64.b64decode(record["signature"], validate=True)
+        require(8 <= len(signature) <= 128, "Invalid existing receipt signature")
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, KeyError) as error:
+        raise ValueError("Invalid existing receipt") from error
+
+    payload = f"mailsecurity-spamd-v1\n{digest}\n{spf}\n{dmarc}\n".encode("ascii")
+    try:
+        with tempfile.TemporaryDirectory(prefix="mailsecurity-receipt-") as directory:
+            os.chmod(directory, 0o700)
+            public_key = Path(directory) / "public.pem"
+            signature_file = Path(directory) / "signature.der"
+            public = subprocess.run(
+                ["openssl", "pkey", "-in", str(key), "-pubout"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=5,
+            ).stdout
+            public_key.write_bytes(public)
+            os.chmod(public_key, 0o600)
+            signature_file.write_bytes(signature)
+            os.chmod(signature_file, 0o600)
+            verified = subprocess.run(
+                ["openssl", "dgst", "-sha384", "-verify", str(public_key),
+                 "-signature", str(signature_file)],
+                input=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                check=False, timeout=5,
+            )
+        require(verified.returncode == 0,
+                "Existing receipt is invalid or signed with another key")
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError("Could not verify existing receipt") from error
+    return spf, dmarc
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("message", "log", "key", "output", "dkim-socket"):
         parser.add_argument("--" + option, type=Path, required=True)
+    parser.add_argument("--history", type=Path,
+                        help="persistent receipt directory used to skip prior imports")
     parser.add_argument("--account", required=True)
     args = parser.parse_args()
     os.umask(0o077)
@@ -112,16 +165,37 @@ def main():
         raw = source.read(2105345).replace(b"\r\n", b"\n")
         require(not source.read(1), "Message too large")
         mtime = os.fstat(source.fileno()).st_mtime
+    digest = hashlib.sha384(account + b"\0" + raw).hexdigest()
+    receipt_path = args.output / (digest + ".receipt")
+    history_dir = args.history or args.output
+    for directory in {args.output, history_dir}:
+        require(stat.S_ISDIR(directory.lstat().st_mode), "Expected receipt directory")
+        require(not (directory.stat().st_mode & 0o022), "Writable receipt directory")
+    index_paths = [history_dir / (digest + ".receipt")]
+    if receipt_path != index_paths[0]:
+        index_paths.append(receipt_path)
+    prior_results = [existing_receipt(path, digest, args.key) for path in index_paths]
+    found = [result for result in prior_results if result is not None]
+    require(not found or all(result == found[0] for result in found),
+            "Conflicting signed receipts for this message")
+    if found:
+        print("Already archived; skipped:", "SPF", found[0][0], "DMARC", found[0][1])
+        return
     signer = verified_signer(raw, args.dkim_socket)
     with args.log.open(encoding="utf-8", errors="replace") as log:
         spf, dmarc = extract(raw, mtime, log, signer)
-    digest = hashlib.sha384(account + b"\0" + raw).hexdigest()
     payload = f"mailsecurity-spamd-v1\n{digest}\n{spf}\n{dmarc}\n".encode("ascii")
     sig = subprocess.run(["openssl", "dgst", "-sha384", "-sign", str(args.key)],
                          input=payload, stdout=subprocess.PIPE, check=True, timeout=5).stdout
     record = dict(spf=spf, dmarc=dmarc, signature=base64.b64encode(sig).decode("ascii"))
-    with (args.output / (digest + ".receipt")).open("x") as output:
-        json.dump(record, output)
+    try:
+        with receipt_path.open("x") as output:
+            json.dump(record, output)
+    except FileExistsError:
+        prior = existing_receipt(receipt_path, digest, args.key)
+        require(prior is not None, "Receipt was created concurrently and is invalid")
+        print("Already archived; skipped:", "SPF", prior[0], "DMARC", prior[1])
+        return
     print("Archived logged results:", "SPF", spf, "DMARC", dmarc)
 
 

@@ -109,12 +109,15 @@ Para uma mensagem original de um Maildir administrado localmente, o operador pod
 
 A ferramenta `tools/archive_spamd.py` requer Python 3.10+, OpenSSL, o socket local de verificação DKIM e um log de texto com o formato suportado. Confira o resultado da entrega no log antes da importação. A ferramenta valida o domínio DKIM, a cobertura do Message-ID, os horários e os símbolos registrados. Recusa correspondências ausentes ou duplicadas e só importa resultados PASS explícitos e sem conflito. O administrador deve verificar se não há duplicatas em outros arquivos rotacionados. Um PASS de HELO não equivale a um PASS de MAIL FROM.
 
+O conferidor não percorre a caixa postal nem roda como serviço; cada chamada recebe uma mensagem escolhida pelo operador. Não há banco SQL. O recibo assinado funciona como índice persistente: o nome deriva do hash SHA-384 da conta e da mensagem normalizada. Se um recibo válido da mesma chave já estiver em `--history` (ou em `--output`, quando `--history` não for informado), a ferramenta encerra sem repetir a validação DKIM nem ler o log. Um recibo inválido, assinado por outra chave ou conflitante interrompe a execução e não é substituído. Aponte `--history` para o diretório permanente de recibos para que a deduplicação continue mesmo quando a pasta de preparação for limpa.
+
 Use uma chave P-384 exclusiva da auditoria, guarde-a fora do servidor web com permissão 0600 e instale apenas a chave pública em `crypto/history-p384.pem`. Exemplo com caminhos definidos pelo administrador em um terminal protegido
 
 ```sh
 python3 tools/archive_spamd.py --message "$ORIGINAL" --account "$ACCOUNT" \
   --log "$SPAMD_LOG" --key "$AUDIT_PRIVATE_KEY" \
-  --dkim-socket "$DKIM_SOCKET" --output "$PRIVATE_STAGING_DIR"
+  --dkim-socket "$DKIM_SOCKET" --output "$PRIVATE_STAGING_DIR" \
+  --history "$PUBLISHED_HISTORY_DIR"
 ```
 
 Instale o recibo JSON com extensão `.receipt` em `crypto/delivery-history/` preservando o nome. Proteja o diretório contra acesso HTTP e escrita pelo PHP. Mantenha o diretório e a chave pública locais nas atualizações. O recibo assinado liga os resultados à conta normalizada e ao conteúdo integral da mensagem com quebras de linha LF. Não armazena o endereço, o identificador da mensagem, o texto ou os anexos. Evidências locais presentes, mesmo inválidas, impedem a substituição por recibos históricos. Uma importação não modifica o Maildir.
