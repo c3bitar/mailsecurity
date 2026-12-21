@@ -4,15 +4,15 @@ Plugin de indicadores de segurança para mensagens recebidas no Roundcube. Licen
 
 ## Indicadores disponíveis
 
-| Indicador | Função |
-| --- | --- |
-| SPF | Resultado SPF da entrega com evidência local assinada ou histórico auditado |
-| DKIM | Resultado assinado ou verificação retroativa |
-| DMARC | Resultado da entrega ou reavaliação atual com DKIM alinhado e política DNSSEC |
-| DOMAIN | Consulta de registro do domínio |
-| DNSSEC | Validação por resolvedor DNSSEC confiável |
-| RX | Criptografia do transporte SMTP recebido, usando evidência local assinada |
-| CRYPT | Evidência de criptografia do conteúdo e detecção de envelopes S/MIME/OpenPGP |
+| Indicador | Função | Especificação |
+| --- | --- | --- |
+| SPF | Resultado SPF da entrega com evidência local assinada ou histórico auditado | [RFC 7208](https://www.rfc-editor.org/rfc/rfc7208.html) |
+| DKIM | Resultado assinado ou verificação retroativa | [RFC 6376](https://www.rfc-editor.org/rfc/rfc6376.html) |
+| DMARC | Resultado da entrega ou reavaliação atual com DKIM alinhado e política DNSSEC | [RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html) |
+| DOMAIN | Consulta de registro do domínio via RDAP | [RFC 9082](https://www.rfc-editor.org/rfc/rfc9082.html) / [9083](https://www.rfc-editor.org/rfc/rfc9083.html) |
+| DNSSEC | Validação por resolvedor DNSSEC confiável | [RFC 4033–4035](https://www.rfc-editor.org/rfc/rfc4033.html) |
+| RX | Criptografia do transporte SMTP recebido, usando evidência local assinada | [RFC 3207](https://www.rfc-editor.org/rfc/rfc3207.html) |
+| CRYPT | Evidência de criptografia do conteúdo e detecção de envelopes S/MIME/OpenPGP | [RFC 8551](https://www.rfc-editor.org/rfc/rfc8551.html) / [9580](https://www.rfc-editor.org/rfc/rfc9580.html) |
 
 Verde: verificado; amarelo: transição ou avaliação inconclusiva; vermelho: falha; cinza: desconhecido. Um indicador verde não garante que uma mensagem seja legítima.
 
