@@ -5,7 +5,9 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from tools.archive_spamd_batch import initialize_state, inspect_header, pending_candidates, read_log_index
+from tools.archive_spamd_batch import (
+    initialize_state, inspect_header, pending_candidates, read_log_index,
+)
 from test_archive_spamd import LOG, MTIME, RAW
 
 
@@ -61,12 +63,39 @@ class TestOfflineBatch(unittest.TestCase):
             candidate = inspect_header(message_path, mailroot, read_log_index(logroot))
             now = datetime.now(timezone.utc)
             connection.execute(
-                "INSERT INTO attempts VALUES(?,?,?,?,?)",
+                "INSERT INTO attempts(message_key,status,attempt_count,next_attempt,updated_at) "
+                "VALUES(?,?,?,?,?)",
                 (candidate.message_key, "retry", 1,
                  (now + timedelta(days=1)).isoformat(), now.isoformat()),
             )
             connection.commit()
             self.assertEqual(pending_candidates(mailroot, logroot, connection, now), [])
+            connection.close()
+
+    def test_existing_state_is_migrated_for_error_codes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            connection = sqlite3.connect(Path(temporary) / "state.sqlite3")
+            connection.execute(
+                "CREATE TABLE attempts (message_key TEXT PRIMARY KEY, status TEXT NOT NULL, "
+                "attempt_count INTEGER NOT NULL, next_attempt TEXT, updated_at TEXT NOT NULL)"
+            )
+            connection.execute(
+                "INSERT INTO attempts VALUES(?,?,?,?,?)",
+                ("a" * 96, "retry", 1, "2026-12-22T00:00:00+00:00", "2026-12-21T00:00:00+00:00"),
+            )
+            connection.execute(
+                "INSERT INTO attempts VALUES(?,?,?,?,?)",
+                ("b" * 96, "failed", 1, None, "2026-12-21T00:00:00+00:00"),
+            )
+            initialize_state(connection)
+            row = connection.execute(
+                "SELECT error_code,error_summary FROM attempts WHERE message_key=?", ("a" * 96,)
+            ).fetchone()
+            self.assertEqual(row[0], "previous_retry_unknown")
+            self.assertIn("before error categories", row[1])
+            self.assertEqual(connection.execute(
+                "SELECT error_code FROM attempts WHERE message_key=?", ("b" * 96,)
+            ).fetchone()[0], "previous_failure_unknown")
             connection.close()
 
 

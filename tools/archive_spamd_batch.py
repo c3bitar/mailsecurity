@@ -124,7 +124,23 @@ def inspect_header(path, root, log_index):
 def initialize_state(connection):
     connection.execute("CREATE TABLE IF NOT EXISTS attempts ("
                        "message_key TEXT PRIMARY KEY, status TEXT NOT NULL, "
-                       "attempt_count INTEGER NOT NULL, next_attempt TEXT, updated_at TEXT NOT NULL)")
+                       "attempt_count INTEGER NOT NULL, next_attempt TEXT, updated_at TEXT NOT NULL, "
+                       "error_code TEXT, error_summary TEXT)")
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(attempts)")}
+    if "error_code" not in columns:
+        connection.execute("ALTER TABLE attempts ADD COLUMN error_code TEXT")
+    if "error_summary" not in columns:
+        connection.execute("ALTER TABLE attempts ADD COLUMN error_summary TEXT")
+    connection.execute(
+        "UPDATE attempts SET error_code='previous_retry_unknown', "
+        "error_summary='Retry recorded before error categories were stored.' "
+        "WHERE status='retry' AND error_code IS NULL"
+    )
+    connection.execute(
+        "UPDATE attempts SET error_code='previous_failure_unknown', "
+        "error_summary='Failure recorded before error categories were stored.' "
+        "WHERE status='failed' AND error_code IS NULL"
+    )
     connection.execute("CREATE TABLE IF NOT EXISTS daily_usage ("
                        "day TEXT PRIMARY KEY, count INTEGER NOT NULL)")
     connection.commit()
@@ -156,7 +172,10 @@ def pending_candidates(mail_root, log_root, connection, now):
                     if status == "retry" and next_attempt and next_attempt > now.isoformat():
                         continue
                 if len(candidate.log_lines) != 1:
-                    record_attempt(connection, candidate, "failed", 1, None, now)
+                    record_attempt(
+                        connection, candidate, "failed", 1, None, now,
+                        "ambiguous_log", "Multiple distinct SpamAssassin records matched.",
+                    )
                     continue
                 previous = candidates.get(candidate.message_key)
                 if previous is None or candidate.mtime < previous.mtime:
@@ -164,14 +183,17 @@ def pending_candidates(mail_root, log_root, connection, now):
     return sorted(candidates.values(), key=lambda item: (item.mtime, item.message_key))
 
 
-def record_attempt(connection, candidate, status, attempt_count, next_attempt, now):
+def record_attempt(connection, candidate, status, attempt_count, next_attempt, now,
+                   error_code=None, error_summary=None):
     connection.execute(
-        "INSERT INTO attempts(message_key,status,attempt_count,next_attempt,updated_at) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(message_key) DO UPDATE SET "
+        "INSERT INTO attempts(message_key,status,attempt_count,next_attempt,updated_at,error_code,error_summary) "
+        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(message_key) DO UPDATE SET "
         "status=excluded.status,attempt_count=excluded.attempt_count,"
-        "next_attempt=excluded.next_attempt,updated_at=excluded.updated_at",
+        "next_attempt=excluded.next_attempt,updated_at=excluded.updated_at,"
+        "error_code=excluded.error_code,error_summary=excluded.error_summary",
         (candidate.message_key, status, attempt_count,
-         next_attempt.isoformat() if next_attempt else None, now.isoformat()),
+         next_attempt.isoformat() if next_attempt else None, now.isoformat(),
+         error_code, error_summary),
     )
 
 
@@ -252,13 +274,28 @@ def run_once(args):
             record_attempt(connection, candidate, "done", attempt_count, None, finished)
             print("offline-check: archived or already archived", flush=True)
         else:
-            transient = "DKIM verification unavailable" in error or "timed out" in error.lower()
+            lower_error = error.lower()
+            if "dkim verification unavailable" in lower_error:
+                error_code = "dkim_unavailable"
+                error_summary = "Local DKIM checker did not return a verified result."
+            elif "timed out" in lower_error:
+                error_code = "dkim_timeout"
+                error_summary = "Local DKIM verification timed out."
+            elif "existing receipt" in lower_error:
+                error_code = "receipt_invalid"
+                error_summary = "An existing receipt failed signature or safety checks."
+            elif "log record" in lower_error or "log mismatch" in lower_error:
+                error_code = "log_mismatch"
+                error_summary = "Message and trusted SpamAssassin log did not match."
+            else:
+                error_code = "verification_rejected"
+                error_summary = "Validation rejected the message or its evidence."
+            transient = error_code in {"dkim_unavailable", "dkim_timeout"}
             next_attempt = finished + dt.timedelta(days=1) if transient and attempt_count < 3 else None
             status = "retry" if next_attempt else "failed"
-            record_attempt(connection, candidate, status, attempt_count, next_attempt, finished)
-            category = "dkim-unavailable" if "DKIM verification unavailable" in error else (
-                "timeout" if "timed out" in error.lower() else "validation-rejected")
-            print("offline-check: verification failed category=" + category, flush=True)
+            record_attempt(connection, candidate, status, attempt_count, next_attempt, finished,
+                           error_code, error_summary)
+            print("offline-check: verification failed category=" + error_code, flush=True)
         connection.commit()
         connection.close()
         return True
